@@ -1,0 +1,117 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "type": "shell",
+            "label": "Compile Slang Shader",
+            "command": "/opt/shader-slang-bin/bin/slangc",
+            "args": [
+                "${workspaceFolder}/shader.slang",
+                "-target", "spirv",
+                "-profile", "spirv_1_4",
+                "-emit-spirv-directly",
+                "-fvk-use-entrypoint-name",
+                "-entry", "vertMain",
+                "-entry", "debugVertMain",
+                "-entry", "fragMain",
+                "-entry", "debugFragMain",
+                "-o", "${workspaceFolder}/shaders/slang.spv"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "label": "Compile",
+            "command": "/usr/bin/g++",
+            "args": [
+                "-std=c++20",
+                "-g",
+                "${workspaceFolder}/main.cpp",
+                "${workspaceFolder}/render.cpp",
+                "${workspaceFolder}/physics.cpp",
+                "${workspaceFolder}/spacial.cpp",
+                "-o",
+                "${workspaceFolder}/vulkan_vr_game_app",
+                "-lglfw",
+                "-lvulkan",
+                "-lopenxr_loader",
+                "-D",
+                "SPV_SHADER_PATH=\"\\\"${workspaceFolder}/shaders/slang.spv\\\"\""
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "dependsOn": [
+                "Compile Slang Shader"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "label": "Compile and Run",
+            "command": "${workspaceFolder}/vulkan_vr_game_app",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "dependsOn": [
+                "Compile"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "label": "Full Compile",
+            "command": "/usr/bin/g++",
+            "args": [
+                "-std=c++20",
+                "-O3",
+                "-march=x86-64-v3",
+                "-g",
+                "${workspaceFolder}/main.cpp",
+                "${workspaceFolder}/render.cpp",
+                "${workspaceFolder}/physics.cpp",
+                "${workspaceFolder}/spacial.cpp",
+                "-o",
+                "${workspaceFolder}/vulkan_vr_game_app",
+                "-lglfw",
+                "-lvulkan",
+                "-lopenxr_loader",
+                "-D",
+                "SPV_SHADER_PATH=\"\\\"${workspaceFolder}/shaders/slang.spv\\\"\""
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
+            "dependsOn": [
+                "Compile Slang Shader"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "label": "Full Compile and Run",
+            "command": "${workspaceFolder}/vulkan_vr_game_app",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "dependsOn": [
+                "Full Compile"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}

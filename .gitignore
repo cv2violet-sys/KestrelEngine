@@ -1,0 +1,5 @@
+build/
+vulkan_vr_game_app
+shaders/*.spv
+*.o
+.cache/

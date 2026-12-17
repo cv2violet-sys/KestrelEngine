@@ -1,0 +1,30 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/vulkan_vr_game_app",
+            "args": [],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}", // 💡 Change this if assets live inside a subfolder like "${workspaceFolder}/assets" or "${workspaceFolder}/build"
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "preLaunchTask": "Compile",
+            "miDebuggerPath": "/usr/bin/gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Disable slow 700MB validation layer downloads",
+                    "text": "set debuginfod enabled off", // ⚡ Makes GDB start instantly without timing out
+                    "ignoreFailures": true
+                }
+            ]
+        }
+    ]
+}
