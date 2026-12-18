@@ -7,6 +7,7 @@ struct VSInput {
     [[vk::location(4)]] float4 modelCol1;
     [[vk::location(5)]] float4 modelCol2;
     [[vk::location(6)]] float4 modelCol3;
+    [[vk::location(7)]] uint textureID;
 };
 
 struct DebugVSInput {
@@ -23,13 +24,14 @@ struct UniformBuffer {
 [[vk::binding(0, 0)]] // Binding 0, Set 0 (Camera)
 ConstantBuffer<UniformBuffer> ubo;
 
-[[vk::binding(0, 1)]] // Binding 0, Set 1 (Texture)
-Sampler2D texture;
+[[vk::binding(0, 1)]] // Binding 0, Set 1 (Bindless Texture Array)
+Sampler2D textures[100];
 
 struct VSOutput {
     float4 pos : SV_Position;
     float3 fragColor;
     float2 fragTexCoord;
+    nointerpolation uint textureID;
 };
 
 struct PushConstants {
@@ -51,6 +53,7 @@ VSOutput vertMain(VSInput input) {
     output.pos = mul(ubo.proj, mul(ubo.view, mul(model, float4(input.inPosition, 1.0))));
     output.fragColor = input.inColor;
     output.fragTexCoord = input.inTexCoord;
+    output.textureID = input.textureID;
     return output;
 }
 
@@ -60,12 +63,13 @@ VSOutput debugVertMain(DebugVSInput input) {
     output.pos = mul(ubo.proj, mul(ubo.view, mul(push.model, float4(input.inPosition, 1.0))));
     output.fragColor = input.inColor;
     output.fragTexCoord = input.inTexCoord;
+    output.textureID = 0;
     return output;
 }
 
 [shader("fragment")]
 float4 fragMain(VSOutput vertIn) : SV_TARGET {
-    return texture.Sample(vertIn.fragTexCoord);
+    return textures[NonUniformResourceIndex(vertIn.textureID)].Sample(vertIn.fragTexCoord);
 }
 
 [shader("fragment")]

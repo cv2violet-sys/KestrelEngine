@@ -16,7 +16,13 @@ int main() {
     try {
         startRenderer();
         auto boc = std::chrono::steady_clock::now();
-        createObject(objects, 0, 0, glm::vec3(0,0,-3), glm::vec3(0,0,0),glm::vec3(5,5,1));
+        for(int x = 0; x < 7; ++x){
+            for(int y = 0; y < 7; ++y){
+                for(int z = 0; z < 7; ++z){
+            createObject(objects, 0, z % 4, glm::vec3(x * 3.0f,y * 3.0f,z * 3.0f), glm::vec3(0,0,0),glm::vec3(1,1,1));
+                }
+            }
+        }
         auto aoc = std::chrono::steady_clock::now();
         std::chrono::duration<double> elapsed = aoc - boc;
         std::cout << "Created " << objects.size() << " objects in " << elapsed.count() * 1000.0 << " ms.\n";
@@ -30,12 +36,6 @@ int main() {
         auto bvh4End = std::chrono::steady_clock::now();
         std::chrono::duration<double> bvh4Elapsed = bvh4End - bvh4Start;
         std::cout << "Built BVH4 with " << bvh4Nodes.size() << " nodes in " << bvh4Elapsed.count() * 1000.0 << " ms.\n";
-
-        auto buildInstanceStart = std::chrono::steady_clock::now();
-        buildInstanceBuffers(objects);
-        auto buildInstanceEnd = std::chrono::steady_clock::now();
-        std::chrono::duration<double> buildInstanceElapsed = buildInstanceEnd - buildInstanceStart;
-        std::cout << "Built instance buffers in " << buildInstanceElapsed.count() * 1000.0 << " ms.\n";
 
         float totalTime = 0.0f;
         int totalFrames = 0;

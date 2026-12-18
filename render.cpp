@@ -43,6 +43,7 @@ constexpr uint32_t WIDTH  = 800;
 constexpr uint32_t HEIGHT = 600;
 constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 constexpr int MAX_TEXTURES = 100;
+constexpr int MAX_INSTANCES = 16384;
 
 const std::vector<std::string> textures{"textures/white.png", "textures/red.png", "textures/green.png", "textures/blue.png"};
 const std::vector<std::string> models{"models/cube.obj"};
@@ -78,6 +79,17 @@ struct Vertex
 	{
 		return pos == other.pos && color == other.color && texCoord == other.texCoord;
 	}
+};
+
+struct InstanceData {
+	glm::mat4 model;
+	uint32_t textureID;
+	uint32_t _pad[3];
+};
+
+struct InstanceBatch {
+	uint32_t firstInstance = 0;
+	uint32_t instanceCount = 0;
 };
 
 template <>
@@ -184,44 +196,124 @@ class rendercreation
     	objects.emplace_back(Object{meshID, textureID, position, rotation, scale, worldMin, worldMax});
 	}
 
-	void buildInstanceBuffers(const std::vector<Object>& objects)
-	{
-		instancePools.clear();
-		instancePools.resize(meshes.size());
+	void initInstanceBuffer() {
+		meshInstanceCounts.resize(meshes.size(), 0);
+		meshWriteOffsets.resize(meshes.size(), 0);
+		instanceBatches.resize(meshes.size());
 
-	    // 1. Group model matrices into one bucket per meshID
-	    std::vector<std::vector<glm::mat4>> buckets(meshes.size());
-	    for (const auto& obj : objects) {
-	        if (obj.meshID < 0 || obj.meshID >= static_cast<int>(meshes.size())) continue;
-	        buckets[obj.meshID].push_back(meshes[obj.meshID].getModelMatrix(obj.position, obj.rotation, obj.scale));
-	        instancePools[obj.meshID].textureID = obj.textureID;
-	    }
+		vk::DeviceSize singleFrameBytes = sizeof(InstanceData) * MAX_INSTANCES;
+		vk::DeviceSize totalRingBytes   = singleFrameBytes * MAX_FRAMES_IN_FLIGHT;
 
-    	device.waitIdle();
-
-   		// 2. Upload each non-empty bucket into its own static VRAM buffer
-   		for (size_t m = 0; m < meshes.size(); ++m) {
-   		    instancePools[m].instanceCount = static_cast<uint32_t>(buckets[m].size());
-   		    if (instancePools[m].instanceCount == 0) continue;
-
-		    vk::DeviceSize bufferSize = sizeof(glm::mat4) * buckets[m].size();
-
-    	    auto [staging, stagingMem] = createBuffer(
-    	        bufferSize,
-    	        vk::BufferUsageFlagBits::eTransferSrc,
-    	        vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
-    	    );
-    	    void* mapped = stagingMem.mapMemory(0, bufferSize);
-    	    memcpy(mapped, buckets[m].data(), bufferSize);
-    	    stagingMem.unmapMemory();
-
-    	    std::tie(instancePools[m].buffer, instancePools[m].memory) = createBuffer(
-    	        bufferSize,
-    	        vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,
-    	        vk::MemoryPropertyFlagBits::eDeviceLocal
-    	    );
-    	    copyBuffer(staging, instancePools[m].buffer, bufferSize);
+		auto memProps = physicalDevice.getMemoryProperties();
+		for (uint32_t i = 0; i < memProps.memoryTypeCount; ++i) {
+			auto flags = memProps.memoryTypes[i].propertyFlags;
+			auto heapSize = memProps.memoryHeaps[memProps.memoryTypes[i].heapIndex].size;
+			if ((flags & vk::MemoryPropertyFlagBits::eDeviceLocal) &&
+			    (flags & vk::MemoryPropertyFlagBits::eHostVisible) &&
+			    (flags & vk::MemoryPropertyFlagBits::eHostCoherent) &&
+			    heapSize >= totalRingBytes * 4) {
+				hasDirectDeviceMemory = true;
+				break;
+			}
 		}
+
+		if (hasDirectDeviceMemory) {
+			std::tie(instanceDeviceBuffer, instanceDeviceMemory) = createBuffer(
+			    totalRingBytes,
+			    vk::BufferUsageFlagBits::eVertexBuffer,
+			    vk::MemoryPropertyFlagBits::eDeviceLocal |
+			    vk::MemoryPropertyFlagBits::eHostVisible |
+			    vk::MemoryPropertyFlagBits::eHostCoherent
+			);
+			mappedInstancePtr = static_cast<InstanceData*>(
+			    instanceDeviceMemory.mapMemory(0, totalRingBytes)
+			);
+		} else {
+			std::tie(instanceStagingBuffer, instanceStagingMemory) = createBuffer(
+			    totalRingBytes,
+			    vk::BufferUsageFlagBits::eTransferSrc,
+			    vk::MemoryPropertyFlagBits::eHostVisible |
+			    vk::MemoryPropertyFlagBits::eHostCoherent
+			);
+			mappedInstancePtr = static_cast<InstanceData*>(
+			    instanceStagingMemory.mapMemory(0, totalRingBytes)
+			);
+
+			std::tie(instanceDeviceBuffer, instanceDeviceMemory) = createBuffer(
+			    totalRingBytes,
+			    vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,
+			    vk::MemoryPropertyFlagBits::eDeviceLocal
+			);
+		}
+	}
+
+	void updateInstanceBuffer(const std::vector<Object>& objects) {
+		if (meshInstanceCounts.size() != meshes.size()) {
+			meshInstanceCounts.resize(meshes.size(), 0);
+			meshWriteOffsets.resize(meshes.size(), 0);
+			instanceBatches.resize(meshes.size());
+		}
+
+		std::fill(meshInstanceCounts.begin(), meshInstanceCounts.end(), 0);
+
+		for (const auto& obj : objects) {
+			if (obj.meshID < 0 || obj.meshID >= static_cast<int>(meshes.size())) continue;
+			meshInstanceCounts[obj.meshID]++;
+		}
+
+		uint32_t runningOffset = 0;
+		for (size_t m = 0; m < meshes.size(); ++m) {
+			instanceBatches[m].firstInstance = runningOffset;
+			instanceBatches[m].instanceCount = meshInstanceCounts[m];
+			meshWriteOffsets[m] = runningOffset;
+			runningOffset += meshInstanceCounts[m];
+		}
+
+		activeInstanceCount = std::min(runningOffset, static_cast<uint32_t>(MAX_INSTANCES));
+		InstanceData* frameBasePtr = mappedInstancePtr + (frameIndex * MAX_INSTANCES);
+
+		for (const auto& obj : objects) {
+			if (obj.meshID < 0 || obj.meshID >= static_cast<int>(meshes.size())) continue;
+			uint32_t writeIdx = meshWriteOffsets[obj.meshID]++;
+			if (writeIdx >= MAX_INSTANCES) continue;
+
+			frameBasePtr[writeIdx] = InstanceData{
+			    .model     = meshes[obj.meshID].getModelMatrix(obj.position, obj.rotation, obj.scale),
+			    .textureID = static_cast<uint32_t>(obj.textureID)
+			};
+		}
+	}
+
+	void recordInstanceUpload(vk::raii::CommandBuffer& commandBuffer) {
+		if (hasDirectDeviceMemory || activeInstanceCount == 0) return;
+
+		vk::DeviceSize frameByteOffset = frameIndex * MAX_INSTANCES * sizeof(InstanceData);
+		vk::DeviceSize copyBytes       = activeInstanceCount * sizeof(InstanceData);
+
+		vk::BufferCopy copyRegion{
+		    .srcOffset = frameByteOffset,
+		    .dstOffset = frameByteOffset,
+		    .size      = copyBytes
+		};
+		commandBuffer.copyBuffer(*instanceStagingBuffer, *instanceDeviceBuffer, copyRegion);
+
+		vk::BufferMemoryBarrier2 barrier{
+		    .srcStageMask        = vk::PipelineStageFlagBits2::eTransfer,
+		    .srcAccessMask       = vk::AccessFlagBits2::eTransferWrite,
+		    .dstStageMask        = vk::PipelineStageFlagBits2::eVertexInput,
+		    .dstAccessMask       = vk::AccessFlagBits2::eVertexAttributeRead,
+		    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+		    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+		    .buffer              = *instanceDeviceBuffer,
+		    .offset              = frameByteOffset,
+		    .size                = copyBytes
+		};
+
+		vk::DependencyInfo depInfo{
+		    .bufferMemoryBarrierCount = 1,
+		    .pBufferMemoryBarriers    = &barrier
+		};
+		commandBuffer.pipelineBarrier2(depInfo);
 	}
 
 	glm::vec3 getCameraPosition() const {
@@ -258,6 +350,19 @@ class rendercreation
 	vk::raii::QueryPool timestampPool     = nullptr;
 	float               timestampPeriodNs = 1.0f;
 	double              lastGpuTimeMs     = 0.0;
+
+	vk::raii::Buffer instanceStagingBuffer = nullptr;
+	vk::raii::DeviceMemory instanceStagingMemory = nullptr;
+	InstanceData* mappedInstancePtr = nullptr;
+
+	vk::raii::Buffer instanceDeviceBuffer = nullptr;
+	vk::raii::DeviceMemory instanceDeviceMemory = nullptr;
+	bool hasDirectDeviceMemory = false;
+	uint32_t activeInstanceCount = 0;
+
+	std::vector<uint32_t> meshInstanceCounts;
+	std::vector<uint32_t> meshWriteOffsets;
+	std::vector<InstanceBatch> instanceBatches;
 
 	struct Mesh {
     	vk::raii::Buffer vertexBuffer = nullptr;
@@ -387,7 +492,7 @@ class rendercreation
 
 	vk::raii::DescriptorPool             descriptorPool = nullptr;
 	std::vector<vk::raii::DescriptorSet> cameraDescriptorSets;
-	std::vector<vk::raii::DescriptorSet> textureDescriptorSets;
+	vk::raii::DescriptorSet textureDescriptorSet = nullptr;
 
 	std::vector<vk::raii::Semaphore> presentCompleteSemaphores;
 	std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
@@ -439,6 +544,7 @@ class rendercreation
         }
 		createTextureSampler();
 		createMeshes();
+		initInstanceBuffer();
 		createUniformBuffers();
 		createDescriptorPool();
 		createDescriptorSets();
@@ -448,7 +554,43 @@ class rendercreation
 
 	void cleanup()
 	{
+		if (mappedInstancePtr) {
+			if (hasDirectDeviceMemory) {
+				instanceDeviceMemory.unmapMemory();
+			} else {
+				instanceStagingMemory.unmapMemory();
+			}
+			mappedInstancePtr = nullptr;
+		}
 		cleanupSwapChain();
+
+		// Explicitly destroy vk::raii handles before main() exits
+		instanceDeviceBuffer = nullptr;
+		instanceDeviceMemory = nullptr;
+		instanceStagingBuffer = nullptr;
+		instanceStagingMemory = nullptr;
+		timestampPool = nullptr;
+		descriptorPool = nullptr;
+		uniformBuffers.clear();
+		uniformBuffersMemory.clear();
+		textureSampler = nullptr;
+		textureImageView.clear();
+		textureImage.clear();
+		textureImageMemory.clear();
+		meshes.clear();
+		inFlightFences.clear();
+		renderFinishedSemaphores.clear();
+		presentCompleteSemaphores.clear();
+		commandBuffers.clear();
+		commandPool = nullptr;
+		graphicsPipeline = nullptr;
+		pipelineLayout = nullptr;
+		textureSetLayout = nullptr;
+		cameraSetLayout = nullptr;
+		device = nullptr;
+		surface = nullptr;
+		debugMessenger = nullptr;
+		instance = nullptr;
 
 		glfwDestroyWindow(window);
 		glfwTerminate();
@@ -515,7 +657,9 @@ class rendercreation
 	        .queryCount = MAX_FRAMES_IN_FLIGHT * 2
 	    };
 	    timestampPool = vk::raii::QueryPool(device, poolInfo);
+	    timestampPool.reset(0, MAX_FRAMES_IN_FLIGHT * 2);
 	}
+
 
 
 	void setupDebugMessenger()
@@ -570,9 +714,12 @@ class rendercreation
 
 		// Check if the physicalDevice supports the required features
 		auto features                 = physicalDevice.template getFeatures2<vk::PhysicalDeviceFeatures2,
+																			 vk::PhysicalDeviceVulkan12Features,
 		                                                                     vk::PhysicalDeviceVulkan13Features,
 		                                                                     vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
 		bool supportsRequiredFeatures = features.template get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy &&
+		    							features.template get<vk::PhysicalDeviceVulkan12Features>().shaderSampledImageArrayNonUniformIndexing &&
+		    							features.template get<vk::PhysicalDeviceVulkan12Features>().descriptorBindingPartiallyBound &&
 		                                features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
 		                                features.template get<vk::PhysicalDeviceVulkan13Features>().synchronization2 &&
 		                                features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
@@ -612,11 +759,16 @@ class rendercreation
 			throw std::runtime_error("Could not find a queue for graphics and present -> terminating");
 		}
 
-		// query for Vulkan 1.3 features
-		vk::StructureChain<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan13Features, vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT> featureChain = {
-		    {.features = {.samplerAnisotropy = true}},                   // vk::PhysicalDeviceFeatures2
-		    {.synchronization2 = true, .dynamicRendering = true},        // vk::PhysicalDeviceVulkan13Features
-		    {.extendedDynamicState = true}                               // vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
+		// query for Vulkan 1.2 and 1.3 features
+		vk::StructureChain<
+		    vk::PhysicalDeviceFeatures2,
+		    vk::PhysicalDeviceVulkan12Features,
+		    vk::PhysicalDeviceVulkan13Features,
+		    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT> featureChain = {
+		    {.features = {.samplerAnisotropy = true}},
+		    {.shaderSampledImageArrayNonUniformIndexing = true, .descriptorBindingPartiallyBound = true},
+		    {.synchronization2 = true, .dynamicRendering = true},
+		    {.extendedDynamicState = true}
 		};
 
 		// create a Device
@@ -706,11 +858,27 @@ class rendercreation
 		vk::DescriptorSetLayoutCreateInfo cameraLayoutInfo{.bindingCount = 1, .pBindings = &camerabinding};
 		cameraSetLayout = vk::raii::DescriptorSetLayout(device, cameraLayoutInfo);
 
-		vk::DescriptorSetLayoutBinding texturebinding{.binding = 0, .descriptorType = vk::DescriptorType::eCombinedImageSampler, .descriptorCount = 1, .stageFlags = vk::ShaderStageFlagBits::eFragment};
-		vk::DescriptorSetLayoutCreateInfo textureLayoutInfo{.bindingCount = 1, .pBindings = &texturebinding};
-		textureSetLayout = vk::raii::DescriptorSetLayout(device, textureLayoutInfo);
+		vk::DescriptorSetLayoutBinding texturebinding{
+		    .binding         = 0,
+		    .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
+		    .descriptorCount = MAX_TEXTURES,
+		    .stageFlags      = vk::ShaderStageFlagBits::eFragment
+		};
 
-	}	
+		vk::DescriptorBindingFlags bindingFlags = vk::DescriptorBindingFlagBits::ePartiallyBound;
+		vk::DescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo{
+		    .bindingCount  = 1,
+		    .pBindingFlags = &bindingFlags
+		};
+
+		vk::DescriptorSetLayoutCreateInfo textureLayoutInfo{
+		    .pNext        = &bindingFlagsInfo,
+		    .bindingCount = 1,
+		    .pBindings    = &texturebinding
+		};
+		textureSetLayout = vk::raii::DescriptorSetLayout(device, textureLayoutInfo);
+	}
+
 
 	void createGraphicsPipeline()
 	{
@@ -723,21 +891,22 @@ class rendercreation
 		// Binding 0 = advances once per vertex (mesh geometry)
 		// Binding 1 = advances once per instance (each object's glm::mat4)
 		std::array<vk::VertexInputBindingDescription, 2> bindingDescriptions = {{
-		    {.binding = 0, .stride = sizeof(Vertex),    .inputRate = vk::VertexInputRate::eVertex},
-		    {.binding = 1, .stride = sizeof(glm::mat4), .inputRate = vk::VertexInputRate::eInstance}
+		    {.binding = 0, .stride = sizeof(Vertex),       .inputRate = vk::VertexInputRate::eVertex},
+		    {.binding = 1, .stride = sizeof(InstanceData), .inputRate = vk::VertexInputRate::eInstance}
 		}};
 
-		std::array<vk::VertexInputAttributeDescription, 7> attributeDescriptions = {{
+		std::array<vk::VertexInputAttributeDescription, 8> attributeDescriptions = {{
 		    // Binding 0: Per-vertex data
 		    {.location = 0, .binding = 0, .format = vk::Format::eR32G32B32Sfloat,    .offset = offsetof(Vertex, pos)},
 		    {.location = 1, .binding = 0, .format = vk::Format::eR32G32B32Sfloat,    .offset = offsetof(Vertex, color)},
 		    {.location = 2, .binding = 0, .format = vk::Format::eR32G32B32Sfloat,    .offset = offsetof(Vertex, texCoord)},
 
-		    // Binding 1: Per-instance glm::mat4 (4 vec4 columns, 16 bytes apart)
+		    // Binding 1: Per-instance InstanceData
 		    {.location = 3, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 0},
 		    {.location = 4, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 16},
 		    {.location = 5, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 32},
-		    {.location = 6, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 48}
+		    {.location = 6, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 48},
+		    {.location = 7, .binding = 1, .format = vk::Format::eR32Uint,           .offset = offsetof(InstanceData, textureID)}
 		}};
 
 		vk::PipelineVertexInputStateCreateInfo vertexInputInfo{
@@ -1094,31 +1263,31 @@ class rendercreation
 		}
 
 		std::vector<vk::DescriptorSetLayout> textureLayouts(textures.size(), *textureSetLayout);
-		vk::DescriptorSetAllocateInfo        textureAllocInfo{
+				vk::DescriptorSetAllocateInfo textureAllocInfo{
 		    .descriptorPool     = descriptorPool,
-		    .descriptorSetCount = static_cast<uint32_t>(textureLayouts.size()),
-		    .pSetLayouts        = textureLayouts.data()};
+		    .descriptorSetCount = 1,
+		    .pSetLayouts        = &*textureSetLayout
+		};
+		textureDescriptorSet = std::move(device.allocateDescriptorSets(textureAllocInfo).front());
 
-		textureDescriptorSets.clear();
-		textureDescriptorSets = device.allocateDescriptorSets(textureAllocInfo);
-
-		for (size_t i = 0; i < textures.size(); i++)
-		{
-			 vk::DescriptorImageInfo imageInfo{
-            	.sampler     = textureSampler,
-            	.imageView   = textureImageView[i],
-            	.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal};
-
-        	vk::WriteDescriptorSet textureWrite{
-            	.dstSet          = textureDescriptorSets[i],
-            	.dstBinding      = 0,
-            	.dstArrayElement = 0,
-            	.descriptorCount = 1,
-            	.descriptorType  = vk::DescriptorType::eCombinedImageSampler,
-            	.pImageInfo      = &imageInfo};
-
-        	device.updateDescriptorSets(textureWrite, {});
+		std::vector<vk::DescriptorImageInfo> imageInfos(textures.size());
+		for (size_t i = 0; i < textures.size(); i++) {
+			imageInfos[i] = {
+			    .sampler     = textureSampler,
+			    .imageView   = textureImageView[i],
+			    .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+			};
 		}
+
+		vk::WriteDescriptorSet textureWrite{
+		    .dstSet          = *textureDescriptorSet,
+		    .dstBinding      = 0,
+		    .dstArrayElement = 0,
+		    .descriptorCount = static_cast<uint32_t>(imageInfos.size()),
+		    .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
+		    .pImageInfo      = imageInfos.data()
+		};
+		device.updateDescriptorSets(textureWrite, {});
 	}
 
 	void createCommandBuffers()
@@ -1182,7 +1351,8 @@ class rendercreation
 		    .colorAttachmentCount = 1,
 		    .pColorAttachments    = &colorAttachmentInfo,
 		    .pDepthAttachment     = &depthAttachmentInfo};
-
+		
+		recordInstanceUpload(commandBuffer);
 		commandBuffer.beginRendering(renderingInfo);
 		commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *graphicsPipeline);
 		// Negative height flips Y for Vulkan; see Uniform buffers.
@@ -1190,15 +1360,18 @@ class rendercreation
 		commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), swapChainExtent));
 
 		commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, *cameraDescriptorSets[frameIndex], nullptr);
+		commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipelineLayout, 1, *textureDescriptorSet, nullptr);
 
-		for (size_t m = 0; m < instancePools.size(); ++m) {
-    		const auto& pool = instancePools[m];
-    		if (pool.instanceCount == 0) continue;
+		vk::DeviceSize frameByteOffset = frameIndex * MAX_INSTANCES * sizeof(InstanceData);
+		commandBuffer.bindVertexBuffers(1, *instanceDeviceBuffer, frameByteOffset);
 
-    		commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipelineLayout, 1, *textureDescriptorSets[pool.textureID], nullptr);
-    		commandBuffer.bindVertexBuffers(0, {*meshes[m].vertexBuffer, *pool.buffer}, {0, 0});
-    		commandBuffer.bindIndexBuffer(*meshes[m].indexBuffer, 0, vk::IndexType::eUint32);
-    		commandBuffer.drawIndexed(meshes[m].indexCount, pool.instanceCount, 0, 0, 0);
+		for (size_t m = 0; m < instanceBatches.size(); ++m) {
+			const auto& batch = instanceBatches[m];
+			if (batch.instanceCount == 0) continue;
+
+			commandBuffer.bindVertexBuffers(0, *meshes[m].vertexBuffer, {0});
+			commandBuffer.bindIndexBuffer(*meshes[m].indexBuffer, 0, vk::IndexType::eUint32);
+			commandBuffer.drawIndexed(meshes[m].indexCount, batch.instanceCount, 0, 0, batch.firstInstance);
 		}
 
 		commandBuffer.endRendering();	
@@ -1295,6 +1468,8 @@ class rendercreation
 
 		// Only reset the fence if we are submitting work
 		device.resetFences(*inFlightFences[frameIndex]);
+
+		updateInstanceBuffer(objects);
 
 		commandBuffers[frameIndex].reset();
 		recordCommandBuffer(imageIndex, objects);
@@ -1500,10 +1675,6 @@ void endRenderer() {
 
 void createObject(std::vector<Object>& objects, int meshID, int textureID, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale) {
     app.createObject(objects, meshID, textureID, position, rotation, scale);
-}
-
-void buildInstanceBuffers(const std::vector<Object>& objects) {
-    app.buildInstanceBuffers(objects);
 }
 
 glm::vec3 getCameraPosition() {
