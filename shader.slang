@@ -53,22 +53,29 @@ VSOutput vertMain(VSInput input) {
         input.modelCol2,
         input.modelCol3
     ));
+
+    float3 scale = float3(
+        length(input.modelCol0.xyz),
+        length(input.modelCol1.xyz),
+        length(input.modelCol2.xyz)
+    );
+
+    float3 n = abs(input.inNormal);
+    float2 faceScale;
+    if (n.x > 0.5) {
+        faceScale = scale.zy;
+    } else if (n.y > 0.5) {
+        faceScale = scale.xz;
+    } else {
+        faceScale = scale.xy;
+    }
+
     output.pos = mul(ubo.proj, mul(ubo.view, mul(model, float4(input.inPosition, 1.0))));
     output.fragColor = input.inColor;
-    output.fragTexCoord = input.inTexCoord;
-    output.worldNormal = normalize(mul((float3x3)model, input.inNormal));
-    output.textureID = input.textureID;
-    return output;
-}
+    output.fragTexCoord = input.inTexCoord * faceScale;
 
-[shader("vertex")]
-VSOutput debugVertMain(DebugVSInput input) {
-    VSOutput output;
-    output.pos = mul(ubo.proj, mul(ubo.view, mul(push.model, float4(input.inPosition, 1.0))));
-    output.fragColor = input.inColor;
-    output.fragTexCoord = input.inTexCoord;
-    output.worldNormal = float3(0.0, 0.0, 1.0);
-    output.textureID = 0;
+    output.worldNormal = normalize(mul((float3x3)model, input.inNormal / (scale * scale)));
+    output.textureID = input.textureID;
     return output;
 }
 
@@ -83,9 +90,4 @@ float4 fragMain(VSOutput vertIn) : SV_TARGET {
     float light   = ubo.sunDir.w + diffuse * (1.0 - ubo.sunDir.w); // .w = ambient brightness (e.g. 0.2)
 
     return float4(texColor.rgb * light, texColor.a);
-}
-
-[shader("fragment")]
-float4 debugFragMain(VSOutput vertIn) : SV_TARGET {
-    return float4(vertIn.fragColor, 1.0);
 }

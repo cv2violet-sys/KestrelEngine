@@ -16,13 +16,8 @@ int main() {
     try {
         startRenderer();
         auto boc = std::chrono::steady_clock::now();
-        for(int x = 0; x < 10; ++x){
-            for(int y = 0; y < 10; ++y){
-                for(int z = 0; z < 10; ++z){
-            createObject(objects, 0, z % 5, glm::vec3(x * 3.0f,y * 3.0f,z * 3.0f), glm::vec3(0,0,0),glm::vec3(1,1,1));
-                }
-            }
-        }
+        createObject(objects, 0, 4, glm::vec3(0.0f,0.0f,-3.0f), glm::vec3(0.0f), glm::vec3(20.0f, 20.0f, 1.0f));
+        createObject(objects, 0, 4, glm::vec3(10.0f,0.0f,0.0f), glm::vec3(0.0f), glm::vec3(1.0f));
         auto aoc = std::chrono::steady_clock::now();
         std::chrono::duration<double> elapsed = aoc - boc;
         std::cout << "Created " << objects.size() << " objects in " << elapsed.count() * 1000.0 << " ms.\n";

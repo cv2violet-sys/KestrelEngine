@@ -13,9 +13,7 @@
                 "-Wno-41012",
                 "-fvk-use-entrypoint-name",
                 "-entry", "vertMain",
-                "-entry", "debugVertMain",
                 "-entry", "fragMain",
-                "-entry", "debugFragMain",
                 "-o", "${workspaceFolder}/shaders/slang.spv"
             ],
             "group": {
