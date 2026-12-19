@@ -8,8 +8,9 @@
             "args": [
                 "${workspaceFolder}/shader.slang",
                 "-target", "spirv",
-                "-profile", "spirv_1_4",
+                "-profile", "spirv_1_6",
                 "-emit-spirv-directly",
+                "-Wno-41012",
                 "-fvk-use-entrypoint-name",
                 "-entry", "vertMain",
                 "-entry", "debugVertMain",
@@ -19,7 +20,7 @@
             ],
             "group": {
                 "kind": "build",
-                "isDefault": false
+                "isDefault": true
             },
             "problemMatcher": []
         },

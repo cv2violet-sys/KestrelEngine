@@ -43,9 +43,9 @@ constexpr uint32_t WIDTH  = 800;
 constexpr uint32_t HEIGHT = 600;
 constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 constexpr int MAX_TEXTURES = 100;
-constexpr int MAX_INSTANCES = 16384;
+constexpr int MAX_INSTANCES = 32768;
 
-const std::vector<std::string> textures{"textures/white.png", "textures/red.png", "textures/green.png", "textures/blue.png"};
+const std::vector<std::string> textures{"textures/white.png", "textures/red.png", "textures/green.png", "textures/blue.png", "textures/grey.png"};
 const std::vector<std::string> models{"models/cube.obj"};
 
 const std::vector<char const *> validationLayers = {
@@ -62,22 +62,24 @@ struct Vertex
 	glm::vec3 pos;
 	glm::vec3 color;
 	glm::vec2 texCoord;
+	glm::vec3 normal;
 
 	static vk::VertexInputBindingDescription getBindingDescription()
 	{
 		return {.binding = 0, .stride = sizeof(Vertex), .inputRate = vk::VertexInputRate::eVertex};
 	}
 
-	static std::array<vk::VertexInputAttributeDescription, 3> getAttributeDescriptions()
+	static std::array<vk::VertexInputAttributeDescription, 4> getAttributeDescriptions()
 	{
 		return {{{.location = 0, .binding = 0, .format = vk::Format::eR32G32B32Sfloat, .offset = offsetof(Vertex, pos)},
 		         {.location = 1, .binding = 0, .format = vk::Format::eR32G32B32Sfloat, .offset = offsetof(Vertex, color)},
-		         {.location = 2, .binding = 0, .format = vk::Format::eR32G32Sfloat, .offset = offsetof(Vertex, texCoord)}}};
+		         {.location = 2, .binding = 0, .format = vk::Format::eR32G32Sfloat, .offset = offsetof(Vertex, texCoord)},
+				 {.location = 3, .binding = 0, .format = vk::Format::eR32G32B32Sfloat, .offset = offsetof(Vertex, normal)}}};
 	}
 
 	bool operator==(const Vertex &other) const
 	{
-		return pos == other.pos && color == other.color && texCoord == other.texCoord;
+		return pos == other.pos && color == other.color && texCoord == other.texCoord && normal == other.normal;
 	}
 };
 
@@ -97,7 +99,7 @@ struct std::hash<Vertex>
 {
 	size_t operator()(Vertex const &vertex) const noexcept
 	{
-		return ((hash<glm::vec3>()(vertex.pos) ^ (hash<glm::vec3>()(vertex.color) << 1)) >> 1) ^ (hash<glm::vec2>()(vertex.texCoord) << 1);
+		return (((hash<glm::vec3>()(vertex.pos) ^ (hash<glm::vec3>()(vertex.color) << 1)) >> 1) ^ (hash<glm::vec2>()(vertex.texCoord) << 1)) ^ (hash<glm::vec3>()(vertex.normal) << 1);
 	}
 };
 
@@ -105,6 +107,7 @@ struct UniformBufferObject
 {
 	glm::mat4 view;
 	glm::mat4 proj;
+	glm::vec4 sunDir;
 };
 
 struct Camera
@@ -394,77 +397,112 @@ class rendercreation
 	    }
 	};
 
-	Mesh loadMesh(const std::string& path) {
-    	std::vector<Vertex> tempVertices;
-    	std::vector<uint32_t> tempIndices;
+		Mesh loadMesh(const std::string& path) {
+		std::vector<Vertex> tempVertices;
+		std::vector<uint32_t> tempIndices;
 
-    	tinyobj::attrib_t attrib;
-    	std::vector<tinyobj::shape_t> shapes;
-    	std::vector<tinyobj::material_t> materials;
-    	std::string warn, err;
+		tinyobj::attrib_t attrib;
+		std::vector<tinyobj::shape_t> shapes;
+		std::vector<tinyobj::material_t> materials;
+		std::string warn, err;
 
-    	if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warn, &err, path.c_str())) {
-    	    throw std::runtime_error(warn + err);
-    	}
+		if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warn, &err, path.c_str())) {
+			throw std::runtime_error(warn + err);
+		}
 
 		glm::vec3 minBounds(std::numeric_limits<float>::max());
 		glm::vec3 maxBounds(std::numeric_limits<float>::lowest());
 
-    	std::unordered_map<Vertex, uint32_t> uniqueVertices{};
-    	for (const auto& shape : shapes) {
-    	    for (const auto& index : shape.mesh.indices) {
-    	        Vertex vertex{};
-    	        vertex.pos = {
-    	            attrib.vertices[3 * index.vertex_index + 0],
-    	            attrib.vertices[3 * index.vertex_index + 1],
-    	            attrib.vertices[3 * index.vertex_index + 2]
-    	        };
-    	        vertex.texCoord = {
-    	            attrib.texcoords[2 * index.texcoord_index + 0],
-    	            1.0f - attrib.texcoords[2 * index.texcoord_index + 1]
-    	        };
-    	        vertex.color = {1.0f, 1.0f, 1.0f};
+		std::unordered_map<Vertex, uint32_t> uniqueVertices{};
+		for (const auto& shape : shapes) {
+			for (size_t i = 0; i + 2 < shape.mesh.indices.size(); i += 3) {
+				tinyobj::index_t triIdx[3] = {
+					shape.mesh.indices[i + 0],
+					shape.mesh.indices[i + 1],
+					shape.mesh.indices[i + 2]
+				};
 
-	            auto [it, inserted] = uniqueVertices.insert({vertex, static_cast<uint32_t>(tempVertices.size())});
-	            if (inserted) {
-	                tempVertices.push_back(vertex);
-					minBounds = glm::min(minBounds, vertex.pos);
-					maxBounds = glm::max(maxBounds, vertex.pos);
-	            }
-	            tempIndices.push_back(it->second);
-	        }
-	    }
+				glm::vec3 triPos[3];
+				for (int c = 0; c < 3; ++c) {
+					triPos[c] = {
+						attrib.vertices[3 * triIdx[c].vertex_index + 0],
+						attrib.vertices[3 * triIdx[c].vertex_index + 1],
+						attrib.vertices[3 * triIdx[c].vertex_index + 2]
+					};
+				}
 
-		if(tempVertices.empty()) {
+				// Fallback flat triangle normal if the .obj has no normal data
+				glm::vec3 edge1 = triPos[1] - triPos[0];
+				glm::vec3 edge2 = triPos[2] - triPos[0];
+				glm::vec3 faceNormal = glm::cross(edge1, edge2);
+				float len = glm::length(faceNormal);
+				faceNormal = (len > 1e-6f) ? (faceNormal / len) : glm::vec3(0.0f, 0.0f, 1.0f);
+
+				for (int c = 0; c < 3; ++c) {
+					Vertex vertex{};
+					vertex.pos = triPos[c];
+
+					if (triIdx[c].texcoord_index >= 0 && !attrib.texcoords.empty()) {
+						vertex.texCoord = {
+							attrib.texcoords[2 * triIdx[c].texcoord_index + 0],
+							1.0f - attrib.texcoords[2 * triIdx[c].texcoord_index + 1]
+						};
+					} else {
+						vertex.texCoord = {0.0f, 0.0f};
+					}
+
+					if (triIdx[c].normal_index >= 0 && !attrib.normals.empty()) {
+						vertex.normal = glm::normalize(glm::vec3{
+							attrib.normals[3 * triIdx[c].normal_index + 0],
+							attrib.normals[3 * triIdx[c].normal_index + 1],
+							attrib.normals[3 * triIdx[c].normal_index + 2]
+						});
+					} else {
+						vertex.normal = faceNormal;
+					}
+
+					vertex.color = {1.0f, 1.0f, 1.0f};
+
+					auto [it, inserted] = uniqueVertices.insert({vertex, static_cast<uint32_t>(tempVertices.size())});
+					if (inserted) {
+						tempVertices.push_back(vertex);
+						minBounds = glm::min(minBounds, vertex.pos);
+						maxBounds = glm::max(maxBounds, vertex.pos);
+					}
+					tempIndices.push_back(it->second);
+				}
+			}
+		}
+
+		if (tempVertices.empty()) {
 			minBounds = glm::vec3(0.0f);
 			maxBounds = glm::vec3(0.0f);
 		}
 
-	    Mesh mesh;
-	    mesh.indexCount = static_cast<uint32_t>(tempIndices.size());
+		Mesh mesh;
+		mesh.indexCount = static_cast<uint32_t>(tempIndices.size());
 		mesh.minBounds = minBounds;
 		mesh.maxBounds = maxBounds;
 
-	    vk::DeviceSize vertexBufferSize = sizeof(tempVertices[0]) * tempVertices.size();
-	    auto [vStaging, vStagingMem] = createBuffer(vertexBufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
-	    void* vData = vStagingMem.mapMemory(0, vertexBufferSize);
-	    memcpy(vData, tempVertices.data(), vertexBufferSize);
-	    vStagingMem.unmapMemory();
+		vk::DeviceSize vertexBufferSize = sizeof(tempVertices[0]) * tempVertices.size();
+		auto [vStaging, vStagingMem] = createBuffer(vertexBufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+		void* vData = vStagingMem.mapMemory(0, vertexBufferSize);
+		memcpy(vData, tempVertices.data(), vertexBufferSize);
+		vStagingMem.unmapMemory();
 
-	    std::tie(mesh.vertexBuffer, mesh.vertexBufferMemory) = createBuffer(vertexBufferSize, vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal);
-	    copyBuffer(vStaging, mesh.vertexBuffer, vertexBufferSize);
+		std::tie(mesh.vertexBuffer, mesh.vertexBufferMemory) = createBuffer(vertexBufferSize, vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal);
+		copyBuffer(vStaging, mesh.vertexBuffer, vertexBufferSize);
 
-	    // Upload tempIndices -> mesh.indexBuffer (your exact createIndexBuffer code!)
-	    vk::DeviceSize indexBufferSize = sizeof(tempIndices[0]) * tempIndices.size();
-	    auto [iStaging, iStagingMem] = createBuffer(indexBufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
-	    void* iData = iStagingMem.mapMemory(0, indexBufferSize);
-	    memcpy(iData, tempIndices.data(), indexBufferSize);
-	    iStagingMem.unmapMemory();
+		vk::DeviceSize indexBufferSize = sizeof(tempIndices[0]) * tempIndices.size();
+		auto [iStaging, iStagingMem] = createBuffer(indexBufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+		void* iData = iStagingMem.mapMemory(0, indexBufferSize);
+		memcpy(iData, tempIndices.data(), indexBufferSize);
+		iStagingMem.unmapMemory();
 
-	    std::tie(mesh.indexBuffer, mesh.indexBufferMemory) = createBuffer(indexBufferSize, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal);
-	    copyBuffer(iStaging, mesh.indexBuffer, indexBufferSize);
+		std::tie(mesh.indexBuffer, mesh.indexBufferMemory) = createBuffer(indexBufferSize, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal);
+		copyBuffer(iStaging, mesh.indexBuffer, indexBufferSize);
 
-	    return mesh;
+		return mesh;
 	}
 
 	std::vector<Mesh> meshes;
@@ -854,7 +892,10 @@ class rendercreation
 	void createDescriptorSetLayout()
 	{
 		vk::DescriptorSetLayoutBinding camerabinding{
-		    .binding = 0, .descriptorType = vk::DescriptorType::eUniformBuffer, .descriptorCount = 1, .stageFlags = vk::ShaderStageFlagBits::eVertex};
+		    .binding = 0, 
+			.descriptorType = vk::DescriptorType::eUniformBuffer, 
+			.descriptorCount = 1, 
+			.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment};
 		vk::DescriptorSetLayoutCreateInfo cameraLayoutInfo{.bindingCount = 1, .pBindings = &camerabinding};
 		cameraSetLayout = vk::raii::DescriptorSetLayout(device, cameraLayoutInfo);
 
@@ -895,18 +936,19 @@ class rendercreation
 		    {.binding = 1, .stride = sizeof(InstanceData), .inputRate = vk::VertexInputRate::eInstance}
 		}};
 
-		std::array<vk::VertexInputAttributeDescription, 8> attributeDescriptions = {{
+		std::array<vk::VertexInputAttributeDescription, 9> attributeDescriptions = {{
 		    // Binding 0: Per-vertex data
 		    {.location = 0, .binding = 0, .format = vk::Format::eR32G32B32Sfloat,    .offset = offsetof(Vertex, pos)},
 		    {.location = 1, .binding = 0, .format = vk::Format::eR32G32B32Sfloat,    .offset = offsetof(Vertex, color)},
 		    {.location = 2, .binding = 0, .format = vk::Format::eR32G32B32Sfloat,    .offset = offsetof(Vertex, texCoord)},
+			{.location = 3, .binding = 0, .format = vk::Format::eR32G32B32Sfloat,    .offset = offsetof(Vertex, normal)},
 
 		    // Binding 1: Per-instance InstanceData
-		    {.location = 3, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 0},
-		    {.location = 4, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 16},
-		    {.location = 5, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 32},
-		    {.location = 6, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 48},
-		    {.location = 7, .binding = 1, .format = vk::Format::eR32Uint,           .offset = offsetof(InstanceData, textureID)}
+		    {.location = 4, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 0},
+		    {.location = 5, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 16},
+		    {.location = 6, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 32},
+		    {.location = 7, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat, .offset = 48},
+		    {.location = 8, .binding = 1, .format = vk::Format::eR32Uint,            .offset = offsetof(InstanceData, textureID)}
 		}};
 
 		vk::PipelineVertexInputStateCreateInfo vertexInputInfo{
@@ -931,7 +973,7 @@ class rendercreation
 		vk::PipelineDepthStencilStateCreateInfo depthStencil{
 		    .depthTestEnable       = vk::True,
 		    .depthWriteEnable      = vk::True,
-		    .depthCompareOp        = vk::CompareOp::eLess,
+		    .depthCompareOp        = vk::CompareOp::eGreater,
 		    .depthBoundsTestEnable = vk::False,
 		    .stencilTestEnable     = vk::False};
 		vk::PipelineColorBlendAttachmentState colorBlendAttachment{
@@ -1329,7 +1371,7 @@ class rendercreation
 		    vk::ImageAspectFlagBits::eDepth);
 
 		vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
-		vk::ClearValue clearDepth = vk::ClearDepthStencilValue(1.0f, 0);
+		vk::ClearValue clearDepth = vk::ClearDepthStencilValue(0.0f, 0);
 
 		vk::RenderingAttachmentInfo colorAttachmentInfo = {
 		    .imageView   = swapChainImageViews[imageIndex],
@@ -1510,7 +1552,20 @@ class rendercreation
 	{
 		UniformBufferObject ubo{};
 		ubo.view = camera.getViewMatrix();
-		ubo.proj = glm::perspective(glm::radians(45.0f), static_cast<float>(swapChainExtent.width) / static_cast<float>(swapChainExtent.height), 0.1f, 250.0f);
+
+		float fovY   = glm::radians(45.0f);
+		float aspect = static_cast<float>(swapChainExtent.width) / static_cast<float>(swapChainExtent.height);
+		float nearZ  = 0.1f;
+		float f      = 1.0f / tan(fovY * 0.5f);
+
+		ubo.proj = glm::mat4(0.0f);
+		ubo.proj[0][0] = f / aspect;
+		ubo.proj[1][1] = f;
+		ubo.proj[2][2] = 0.0f;
+		ubo.proj[2][3] = -1.0f;
+		ubo.proj[3][2] = nearZ;
+
+		ubo.sunDir = glm::vec4(glm::normalize(glm::vec3(0.4f, 0.8f, 0.6f)), 0.2f);
 
 		memcpy(uniformBuffersMapped[currentImage], &ubo, sizeof(ubo));
 	}
