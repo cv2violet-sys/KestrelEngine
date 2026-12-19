@@ -60,19 +60,20 @@ VSOutput vertMain(VSInput input) {
         length(input.modelCol2.xyz)
     );
 
+    float3 localScaledPos = (input.inPosition + 0.5) * scale;
     float3 n = abs(input.inNormal);
-    float2 faceScale;
-    if (n.x > 0.5) {
-        faceScale = scale.zy;
-    } else if (n.y > 0.5) {
-        faceScale = scale.xz;
+    float2 uv;
+    if (n.x > n.y && n.x > n.z) {
+        uv = localScaledPos.yz;
+    } else if (n.y > n.x && n.y > n.z) {
+        uv = localScaledPos.xz;
     } else {
-        faceScale = scale.xy;
+        uv = localScaledPos.xy;
     }
 
     output.pos = mul(ubo.proj, mul(ubo.view, mul(model, float4(input.inPosition, 1.0))));
     output.fragColor = input.inColor;
-    output.fragTexCoord = input.inTexCoord * faceScale;
+    output.fragTexCoord = float2(uv.x, 1.0 - uv.y);
 
     output.worldNormal = normalize(mul((float3x3)model, input.inNormal / (scale * scale)));
     output.textureID = input.textureID;

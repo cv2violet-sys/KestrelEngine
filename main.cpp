@@ -16,21 +16,9 @@ int main() {
     try {
         startRenderer();
         auto boc = std::chrono::steady_clock::now();
-        createObject(objects, 0, 4, glm::vec3(0.0f,0.0f,-3.0f), glm::vec3(0.0f), glm::vec3(20.0f, 20.0f, 1.0f));
-        createObject(objects, 0, 4, glm::vec3(10.0f,0.0f,0.0f), glm::vec3(0.0f), glm::vec3(1.0f));
+        createObject(objects, 0, 5, glm::vec3(0.0f,0.0f,-3.0f), glm::vec3(0.0f), glm::vec3(20.0f, 20.0f, 1.0f));
+        createObject(objects, 0, 5, glm::vec3(10.0f,0.0f,0.0f), glm::vec3(0.0f), glm::vec3(1.0f));
         auto aoc = std::chrono::steady_clock::now();
-        std::chrono::duration<double> elapsed = aoc - boc;
-        std::cout << "Created " << objects.size() << " objects in " << elapsed.count() * 1000.0 << " ms.\n";
-        auto bvhStart = std::chrono::steady_clock::now();
-        buildBVh2(objects, bvhNodes, objectIndices);
-        auto bvhEnd = std::chrono::steady_clock::now();
-        std::chrono::duration<double> bvhElapsed = bvhEnd - bvhStart;
-        std::cout << "Built BVH with " << bvhNodes.size() << " nodes in " << bvhElapsed.count() * 1000.0 << " ms.\n";
-        auto bvh4Start = std::chrono::steady_clock::now();
-        buildBVH4FromBVH2(bvhNodes, bvh4Nodes);
-        auto bvh4End = std::chrono::steady_clock::now();
-        std::chrono::duration<double> bvh4Elapsed = bvh4End - bvh4Start;
-        std::cout << "Built BVH4 with " << bvh4Nodes.size() << " nodes in " << bvh4Elapsed.count() * 1000.0 << " ms.\n";
 
         float totalTime = 0.0f;
         int totalFrames = 0;
@@ -40,6 +28,8 @@ int main() {
             auto currentTime = std::chrono::steady_clock::now();
             float deltaTime = std::chrono::duration<float>(currentTime - lastTime).count();
             lastTime = currentTime;
+            buildBVh2(objects, bvhNodes, objectIndices);
+            buildBVH4FromBVH2(bvhNodes, bvh4Nodes);
             RayHit ray = raycastBVH4(makeRay(getCameraPosition(), getCameraFront(), 100.0f), bvh4Nodes, objectIndices, objects);
 
             totalTime += deltaTime;

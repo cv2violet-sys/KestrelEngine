@@ -45,7 +45,7 @@ constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 constexpr int MAX_TEXTURES = 100;
 constexpr int MAX_INSTANCES = 32768;
 
-const std::vector<std::string> textures{"textures/white.png", "textures/red.png", "textures/green.png", "textures/blue.png", "textures/grey.png"};
+const std::vector<std::string> textures{"textures/white.png", "textures/red.png", "textures/green.png", "textures/blue.png", "textures/grey.png", "textures/tile.png"};
 const std::vector<std::string> models{"models/cube.obj"};
 
 const std::vector<char const *> validationLayers = {
