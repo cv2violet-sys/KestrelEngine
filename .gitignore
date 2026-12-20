@@ -1,5 +1,8 @@
 build/
 vulkan_vr_game_app
 *.spv
+JoltPhysics/Build/Linux_*
+JoltPhysics/Build/Android_*
+*.a
 *.o
 .cache/

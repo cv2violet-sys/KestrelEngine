@@ -5,7 +5,8 @@
             "includePath": [
                 "${workspaceFolder}/**",
                 "/usr/include",
-                "/usr/include/openxr"
+                "/usr/include/openxr",
+                "${workspaceFolder}/JoltPhysics"
             ],
             "defines": [
                 "SPV_SHADER_PATH=\"${workspaceFolder}/slang.spv\""
