@@ -2,10 +2,7 @@
 
 A lightweight, data-oriented **C++20 Vulkan & OpenXR** game and simulation engine built from scratch. Designed around low CPU/GPU overhead, explicit synchronization, bindless resource management, and real-time spatial acceleration.
 
-<!-- Drag and drop a short MP4/GIF of the 6,761 rigid-body pile test here on GitHub -->
-<!-- ![6,761 Rigid Body Stress Test](https://github.com) -->
-
-
+https://github.com/user-attachments/assets/2598d19a-fd64-4aac-aaf8-7c9cf549b69b
 
 ## Core Architecture
 
