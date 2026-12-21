@@ -15,7 +15,7 @@ std::vector<BVH4Node> bvh4Nodes;
 std::vector<uint32_t> objectIndices;
 
 std::mt19937 gen(std::random_device{}());
-std::uniform_real_distribution<float> dist(0.0f, 2.0f);
+std::uniform_real_distribution<float> dist(0.0f, 4.0f);
 
 int main() {
     try {
@@ -28,7 +28,7 @@ int main() {
         for(int x = -6; x < 7; ++x){
             for(int y = -6; y < 7; ++y){
                 for(int z = 0; z < 40; ++z){
-                    createObject(objects, 0, 4, glm::vec3(x*2 + dist(gen), y*2 + dist(gen), z*2), glm::vec3(0), glm::vec3(1));
+                    createObject(objects, 0, floor(dist(gen)), glm::vec3(x*2 + dist(gen)/2, y*2 + dist(gen)/2, z*2), glm::vec3(0), glm::vec3(1));
                     createPhysicsBox(objects, objects.size()-1, true);
                 }
             }
