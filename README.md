@@ -45,7 +45,7 @@ All dependencies use permissive open-source licenses:
 ### Build & Run (Linux / Windows)
 
 ```bash
-git clone [https://github.com](https://github.com/cv2violet-sys/KestrelEngine)
+git clone https://github.com/cv2violet-sys/KestrelEngine
 cd KestrelEngine
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
