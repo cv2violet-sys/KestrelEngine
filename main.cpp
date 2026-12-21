@@ -7,24 +7,28 @@
 #include <glm/glm.hpp>
 #include <iostream>
 #include <cstdlib>
+#include <random>
 
 std::vector<Object> objects;
 std::vector<BVH2Node> bvhNodes;
 std::vector<BVH4Node> bvh4Nodes;
 std::vector<uint32_t> objectIndices;
 
+std::mt19937 gen(std::random_device{}());
+std::uniform_real_distribution<float> dist(0.0f, 2.0f);
+
 int main() {
     try {
         startRenderer();
         initPhysics();
         
-        createObject(objects, 0, 5, glm::vec3(0,0,-2.5), glm::vec3(0), glm::vec3(20,20,1));
+        createObject(objects, 0, 5, glm::vec3(0,0,-2.5), glm::vec3(0), glm::vec3(70,70,1));
         createPhysicsBox(objects, 0, false);
 
-        for(int x = -4; x < 5; ++x){
-            for(int y = -4; y < 5; ++y){
-                for(int z = 0; z < 5; ++z){
-                    createObject(objects, 0, 4, glm::vec3(x*2, y*2, z*2), glm::vec3(0), glm::vec3(1));
+        for(int x = -6; x < 7; ++x){
+            for(int y = -6; y < 7; ++y){
+                for(int z = 0; z < 40; ++z){
+                    createObject(objects, 0, 4, glm::vec3(x*2 + dist(gen), y*2 + dist(gen), z*2), glm::vec3(0), glm::vec3(1));
                     createPhysicsBox(objects, objects.size()-1, true);
                 }
             }
@@ -37,8 +41,6 @@ int main() {
             auto currentTime = std::chrono::steady_clock::now();
             float deltaTime = std::chrono::duration<float>(currentTime - lastTime).count();
             lastTime = currentTime;
-            buildBVh2(objects, bvhNodes, objectIndices);
-            buildBVH4FromBVH2(bvhNodes, bvh4Nodes);
             RayHit ray = raycastBVH4(makeRay(getCameraPosition(), getCameraFront(), 100.0f), bvh4Nodes, objectIndices, objects);
 
             totalTime += deltaTime;
@@ -46,7 +48,7 @@ int main() {
 
             if (totalTime >= 0.5f) {
                 float averageFps = totalFrames / totalTime;
-                std::cout << "CPU average Fps: " << averageFps << "| GPU last frame fps: " << 1000 / getGpuTimeMs() << '\n';
+                std::cout << "CPU average Fps: " << averageFps << "| GPU last frame time: " <<getGpuTimeMs() << '\n';
 
                 totalTime = 0.0f;
                 totalFrames = 0;
