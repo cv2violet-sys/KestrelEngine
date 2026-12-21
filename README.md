@@ -5,6 +5,8 @@ A lightweight, data-oriented **C++20 Vulkan & OpenXR** game and simulation engin
 <!-- Drag and drop a short MP4/GIF of the 6,761 rigid-body pile test here on GitHub -->
 <!-- ![6,761 Rigid Body Stress Test](https://github.com) -->
 
+
+
 ## Core Architecture
 
 * **Modern Vulkan Renderer (`vulkan::raii`):** Multi-object GPU instance buffer rebuilding, descriptor indexing (bindless texture array), and explicit pipeline barriers.
