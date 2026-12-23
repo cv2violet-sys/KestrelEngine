@@ -8,21 +8,21 @@ https://github.com/user-attachments/assets/2598d19a-fd64-4aac-aaf8-7c9cf549b69b
 
 * **Modern Vulkan Renderer (`vulkan::raii`):** Multi-object GPU instance buffer rebuilding, descriptor indexing (bindless texture array), and explicit pipeline barriers.
 * **Slang Shader Pipeline:** Shaders authored in **Slang** (`shader.slang`) and compiled directly to **SPIR-V 1.6** with unified vertex/fragment entry points.
-* **Two-Tier Spatial Acceleration (`spacial.cpp`):** Per-frame bottom-up **BVH2** construction converted into a cache-friendly 4-wide **BVH4**, paired with **SIMD-accelerated raycasting** (`-march=x86-64-v3` / AVX2).
+* **Two-Tier Spatial Acceleration (`spacial.cpp`):** Per-frame bottom-up **BVH2** construction converted into a cache-friendly 4-wide **BVH4**, traversed via **AVX2 SIMD intrinsics** (`-march=x86-64-v3`).
 * **Decoupled Fixed-Timestep Physics (`physics.cpp`):** Powered by **Jolt Physics**; BVH rebuilds trigger strictly on physics ticks while rendering and SIMD ray queries run unlocked every frame.
 * **VR-Ready Foundation:** Integrated **OpenXR** loader alongside desktop GLFW windowing.
 
 ## Performance Benchmarks
 
-Tested on a mid-range desktop (**AMD Ryzen 5 7600X** + **NVIDIA RTX 4070 Super**) compiled with `-O3 -march=x86-64-v3` on Linux (`0.5s` rolling CPU FPS average, hardware-timed GPU frame duration). Every test runs per-frame instance buffer updates, active Jolt rigid-body simulation, per-physics-tick BVH2 → BVH4 rebuilds, and per-frame SIMD BVH4 raycasts.
+Tested on a mid-range desktop (**AMD Ryzen 5 7600X** + **NVIDIA RTX 4070 Super**) compiled with `-O3 -march=x86-64-v3` on Linux (`0.5s` rolling CPU FPS average, hardware-timed GPU frame duration). Every test runs per-frame instance buffer updates, active Jolt rigid-body simulation, per-physics-tick BVH2 → BVH4 rebuilds, and per-frame AVX2 SIMD BVH4 raycasts.
 
-| Scene Load | Free-Fall CPU | Peak Collision CPU | Settled Pile CPU | Settled GPU Frame Time |
+| Scene Load | Free-Fall CPU | Active Pile CPU | Lowest Dip CPU | GPU Frame Time |
 | :--- | :--- | :--- | :--- | :--- |
-| **1,621 bodies** (`9×9×20` + floor) | ~5,849 FPS (`0.17 ms`) | ~4,414 FPS (`0.23 ms`) | ~4,950 FPS (`0.20 ms`) | `0.033 ms` (~30,300 FPS eq.) |
-| **6,761 bodies** (`13×13×40` + floor) | ~2,829 FPS (`0.35 ms`) | ~744 FPS (`1.34 ms`) | ~1,224 FPS (`0.82 ms`) | `0.138 ms` (~7,240 FPS eq.) |
+| **1,621 bodies** (`9×9×20` cubes + `30×30×1` floor) | ~6,798 FPS (`0.15 ms`) | ~5,820 FPS (`0.17 ms`) | ~5,574 FPS (`0.18 ms`) | `0.020–0.048 ms` |
+| **6,761 bodies** (`13×13×40` cubes + `70×70×1` floor) | ~4,516 FPS (`0.22 ms`) | ~272 FPS (`3.67 ms`) | ~180 FPS (`5.56 ms`) | `0.072–0.647 ms` |
 
-* **Linear GPU Scaling:** Scaling rigid-body count by **4.17×** (`1,621` → `6,761`) scales settled GPU time by **4.18×** (`0.033 ms` → `0.138 ms`), confirming zero draw-call or descriptor-binding bottlenecks.
-* **VR Frame-Budget Headroom:** Even during worst-case simultaneous impact of 6,760 dynamic bodies (`1.34 ms` CPU / `0.179 ms` GPU), total frame time remains **>5× faster** than a strict 120 Hz (`8.33 ms`) VR refresh budget.
+* **Trade-Off Changelog:** Caching `modelMatrix` and world-space AABBs directly on `Object` raised free-fall throughput on both runs (`~5,849` → `~6,798 FPS` on `1,621` bodies, climbing to `~6,885 FPS` once settled; `~2,829` → `~4,516 FPS` on `6,761` bodies). Raising Jolt's contact-constraint cap lowered `6,761`-body pile FPS (`~1,224` → `~272 FPS`) because the solver now processes every contact instead of dropping excess constraints and letting cubes clip through the floor.
+* **VR Frame-Budget Headroom:** Even under full `6,761`-body contact solving (`3.67 ms` active pile CPU / `0.31–0.60 ms` GPU), total frame time stays well inside a **120 Hz (`8.33 ms`)** VR frame budget.
 
 ## Dependencies & Third-Party Licenses
 
@@ -50,14 +50,15 @@ cd KestrelEngine
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 cd build && ./vulkan_vr_game_app
+```
 
-Roadmap
+## Roadmap
 
-• [ ] Full OpenXR stereo swapchain & controller input integration
-• [ ] Runtime scene serialization & ImGui profiling/BVH debug overlay
-• [ ] Frustum & occlusion culling via GPU compute / BVH4 traversal
-• [ ] Multi-command-buffer batched texture & mesh streaming
+* [ ] Full OpenXR stereo swapchain & controller input integration
+* [ ] Runtime scene serialization & ImGui profiling/BVH debug overlay
+* [ ] Frustum & occlusion culling via GPU compute / BVH4 traversal
+* [ ] Multi-command-buffer batched texture & mesh streaming
 
-License
+## License
 
-This project is licensed under the MIT License — see the LICENSE file for details
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
