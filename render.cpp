@@ -169,34 +169,15 @@ class rendercreation
 
 	void createObject(std::vector<Object>& objects, int meshID, int textureID, const glm::vec3& position, const glm::vec3& rotation, const glm::vec3& scale)
 	{
-    	glm::mat4 model = glm::translate(glm::mat4(1.0f), position)
-    	                * glm::eulerAngleXYZ(glm::radians(rotation.x), glm::radians(rotation.y), glm::radians(rotation.z))
-    	                * glm::scale(glm::mat4(1.0f), scale);
-
-    	const glm::vec3& localMin = meshes[meshID].minBounds;
-    	const glm::vec3& localMax = meshes[meshID].maxBounds;
-
-    	glm::vec3 corners[8] = {
-    	    {localMin.x, localMin.y, localMin.z},
-    	    {localMax.x, localMin.y, localMin.z},
-    	    {localMin.x, localMax.y, localMin.z},
-    	    {localMax.x, localMax.y, localMin.z},
-    	    {localMin.x, localMin.y, localMax.z},
-    	    {localMax.x, localMin.y, localMax.z},
-    	    {localMin.x, localMax.y, localMax.z},
-    	    {localMax.x, localMax.y, localMax.z}
-    	};
-
-    	glm::vec3 worldMin(std::numeric_limits<float>::max());
-    	glm::vec3 worldMax(std::numeric_limits<float>::lowest());
-
-    	for (int i = 0; i < 8; ++i) {
-    	    glm::vec3 transformed = glm::vec3(model * glm::vec4(corners[i], 1.0f));
-    	    worldMin = glm::min(worldMin, transformed);
-    	    worldMax = glm::max(worldMax, transformed);
-    	}
-
-    	objects.emplace_back(Object{meshID, textureID, position, rotation, scale, worldMin, worldMax});
+		Object obj{};
+		obj.meshID    = meshID;
+		obj.textureID = textureID;
+		obj.position  = position;
+		obj.scale     = scale;
+		obj.localMin  = meshes[meshID].minBounds;
+		obj.localMax  = meshes[meshID].maxBounds;
+		obj.setRotation(rotation.x, rotation.y, rotation.z);
+		objects.push_back(obj);
 	}
 
 	void initInstanceBuffer() {
@@ -281,7 +262,7 @@ class rendercreation
 			if (writeIdx >= MAX_INSTANCES) continue;
 
 			frameBasePtr[writeIdx] = InstanceData{
-			    .model     = meshes[obj.meshID].getModelMatrix(obj.position, obj.rotation, obj.scale),
+			    .model     = obj.modelMatrix,
 			    .textureID = static_cast<uint32_t>(obj.textureID)
 			};
 		}

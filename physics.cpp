@@ -141,15 +141,15 @@ void initPhysics() {
     JPH::RegisterTypes();
 
     // 10 MB temp allocator for per-step physics scratch memory
-    tempAllocator = new JPH::TempAllocatorImpl(10 * 1024 * 1024);
+    tempAllocator = new JPH::TempAllocatorImpl(64 * 1024 * 1024);
 
     uint32_t workerThreads = std::max(1u, std::thread::hardware_concurrency() - 1);
     jobSystem = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, workerThreads);
 
     const uint32_t maxBodies             = 65536;
     const uint32_t numBodyMutexes        = 0; // Auto-select
-    const uint32_t maxBodyPairs          = 65536;
-    const uint32_t maxContactConstraints = 10240;
+    const uint32_t maxBodyPairs          = 131072;
+    const uint32_t maxContactConstraints = 65536;
 
     physicsSystem = new JPH::PhysicsSystem();
     physicsSystem->Init(
@@ -252,7 +252,7 @@ bool stepPhysics(float deltaTime, std::vector<Object>& objects) {
     bool stepped = false;
 
     while (physicsAccumulator >= fixedDt) {
-        physicsSystem->Update(fixedDt, 1, tempAllocator, jobSystem);
+        physicsSystem->Update(fixedDt, 2, tempAllocator, jobSystem);
         physicsAccumulator -= fixedDt;
         stepped = true;
     }
@@ -271,15 +271,13 @@ bool stepPhysics(float deltaTime, std::vector<Object>& objects) {
         JPH::Quat  rot;
         bodyInterface.GetPositionAndRotation(id, pos, rot);
 
-        Object& obj = objects[i];
-        obj.position = glm::vec3(static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ()));
-        obj.rotation = joltQuatToEulerDegrees(rot);
-
-        // Grab Jolt's exact world-space AABB directly for your BVH4!
         JPH::AABox worldBounds = bodyInterface.GetTransformedShape(id).GetWorldSpaceBounds();
-        obj.minBounds = glm::vec3(worldBounds.mMin.GetX(), worldBounds.mMin.GetY(), worldBounds.mMin.GetZ());
-        obj.maxBounds = glm::vec3(worldBounds.mMax.GetX(), worldBounds.mMax.GetY(), worldBounds.mMax.GetZ());
-        obj.isDirty   = true;
+        objects[i].setPhysicsTransform(
+            glm::vec3(static_cast<float>(pos.GetX()), static_cast<float>(pos.GetY()), static_cast<float>(pos.GetZ())),
+            glm::quat(rot.GetW(), rot.GetX(), rot.GetY(), rot.GetZ()),
+            glm::vec3(worldBounds.mMin.GetX(), worldBounds.mMin.GetY(), worldBounds.mMin.GetZ()),
+            glm::vec3(worldBounds.mMax.GetX(), worldBounds.mMax.GetY(), worldBounds.mMax.GetZ())
+        );
 
         anyMoved = true;
     }

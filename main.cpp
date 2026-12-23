@@ -22,7 +22,7 @@ int main() {
         startRenderer();
         initPhysics();
         
-        createObject(objects, 0, 5, glm::vec3(0,0,-2.5), glm::vec3(0), glm::vec3(70,70,1));
+        createObject(objects, 0, 5, glm::vec3(0,0,-4), glm::vec3(0), glm::vec3(70,70,2));
         createPhysicsBox(objects, 0, false);
 
         for(int x = -6; x < 7; ++x){
