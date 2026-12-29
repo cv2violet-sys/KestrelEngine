@@ -9,6 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Vulkan REQUIRED)
 find_package(glfw3 REQUIRED)
 find_package(OpenXR REQUIRED)
+find_package(glm REQUIRED)
 
 # 2. Build Jolt Physics directly from your vendored JoltPhysics/ folder
 set(JPH_PROFILE_ENABLED ON CACHE BOOL "" FORCE)
