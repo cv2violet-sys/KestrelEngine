@@ -36,7 +36,7 @@ add_executable(vulkan_vr_game_app
     main.cpp
     render.cpp
     physics.cpp
-    spacial.cpp
+    spatial.cpp
 )
 
 # 5. Compile Slang Shader & Copy Runtime Assets (textures/ and models/)
