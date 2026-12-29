@@ -69,6 +69,7 @@ target_link_libraries(vulkan_vr_game_app PRIVATE
     glfw
     Vulkan::Vulkan
     OpenXR::openxr_loader
+    glm::glm
 )
 
 # Relative runtime path so the binary runs cleanly from the build directory on any OS
